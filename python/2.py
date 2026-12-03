@@ -46,7 +46,16 @@ def part2(data: List[str]) -> Any:
     >>> part2(["roygbvroygbvroygbv"])
     103
     """
-    return move_robot("".join(sorted("".join(filter(None, data)), key=lambda v: "oygbvr".index(v), reverse=True)))
+    # return 6 * len("".join(filter(None, data))) - 5
+    return move_robot(
+        "".join(
+            sorted(
+                "".join(filter(None, data)),
+                key=lambda v: "oygbvr".index(v),
+                reverse=True,
+            )
+        )
+    )
 
 
 def main(
@@ -66,13 +75,17 @@ def main(
         p1 = part1(data)
 
     if verbose:
-        print(f"\nPart 1:\nDistance traveled: {p1}\nRan in {p1_time.elapsed:0.4f} seconds")
+        print(
+            f"\nPart 1:\nDistance traveled: {p1}\nRan in {p1_time.elapsed:0.4f} seconds"
+        )
 
     with Timer() as p2_time:
         p2 = part2(data)
 
     if verbose:
-        print(f"\nPart 2:\nFurthest possible distance: {p2}\nRan in {p2_time.elapsed:0.4f} seconds")
+        print(
+            f"\nPart 2:\nFurthest possible distance: {p2}\nRan in {p2_time.elapsed:0.4f} seconds"
+        )
 
     return (p1, p1_time.elapsed), (p2, p2_time.elapsed)
 
