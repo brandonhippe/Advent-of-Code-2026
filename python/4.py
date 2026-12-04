@@ -19,12 +19,8 @@ def barcode_instructions(barcode: str) -> int:
     if not positions:
         return 1
 
-    test_len = len(positions) - 1
-    valid = False
-
-    while not valid:
+    for test_len in range(len(positions), len(barcode) + 1):
         valid = True
-        test_len += 1
 
         instruction_positions = set()
         instruction = ["r"] * test_len
@@ -39,7 +35,10 @@ def barcode_instructions(barcode: str) -> int:
                 valid = False
                 break
 
-    return test_len
+        if valid:
+            return test_len
+
+    raise ValueError(f"No solution for barcode: {barcode}")
 
 
 def part1(data: list[str]) -> Any:
