@@ -22,7 +22,7 @@ def barcode_instructions(barcode: str) -> int:
     for test_len in range(len(positions), len(barcode) + 1):
         valid = True
 
-        instruction_positions = set()
+        instruction_positions: set[int] = set()
         instruction = ["r"] * test_len
 
         for c, posset in positions.items():
@@ -42,7 +42,7 @@ def barcode_instructions(barcode: str) -> int:
 
 
 def part1(data: list[str]) -> Any:
-    """ 2026 Day 4 Part 1
+    """2026 Day 4 Part 1
     >>> part1(["rgbrgbrgbr", "?rv", "o??v???y", "??bg?v??", "??b?????", "???"])
     16
     """
@@ -50,33 +50,48 @@ def part1(data: list[str]) -> Any:
 
 
 def part2(data: list[str]) -> Any:
-    """ 2026 Day 4 Part 2
+    """2026 Day 4 Part 2
     >>> part2(["rro??", "?g", "?g???", "??r?????", "??g?", "??", "yy?v?o", "???v", "b?g??", "?y??v?or", "????r?o", "??", "?????", "?r??v?r"])
     16
     """
     return barcode_instructions("".join(data))
 
 
-def main(input_path: Path | str | None=None, verbose: bool=False) -> tuple[tuple[Any, float], ...]:
-    year, day = re.findall(r'\d+', str(__file__))[-2:]
-    input_path = input_path or (sys.argv[1] if len(sys.argv) > 1 else None) or Path(Path(__file__).parents[2], "Inputs", os.environ["AOC_COOKIE"], f"{year}_{day}.txt")
+def main(
+    input_path: Path | str | None = None, verbose: bool = False
+) -> tuple[tuple[Any, float], ...]:
+    year, day = re.findall(r"\d+", str(__file__))[-2:]
+    input_path = (
+        input_path
+        or (sys.argv[1] if len(sys.argv) > 1 else None)
+        or Path(
+            Path(__file__).parents[2],
+            "Inputs",
+            os.environ["AOC_COOKIE"],
+            f"{year}_{day}.txt",
+        )
+    )
     input_path = Path(input_path)
     assert input_path.exists(), "No input file!"
 
-    with open(input_path, encoding='UTF-8') as f:
-        data = [line.strip('\n') for line in f]
+    with open(input_path, encoding="UTF-8") as f:
+        data = [line.strip("\n") for line in f]
 
     with Timer() as p1_time:
         p1 = part1(data)
 
     if verbose:
-        print(f"\nPart 1:\nFewest # of instructions to print all barcodes: {p1}\nRan in {p1_time.elapsed:0.4f} seconds")
+        print(
+            f"\nPart 1:\nFewest # of instructions to print all barcodes: {p1}\nRan in {p1_time.elapsed:0.4f} seconds"
+        )
 
     with Timer() as p2_time:
         p2 = part2(data)
 
     if verbose:
-        print(f"\nPart 2:\nFewest # of instructions to print full barcode: {p2}\nRan in {p2_time.elapsed:0.4f} seconds")
+        print(
+            f"\nPart 2:\nFewest # of instructions to print full barcode: {p2}\nRan in {p2_time.elapsed:0.4f} seconds"
+        )
 
     return (p1, p1_time.elapsed), (p2, p2_time.elapsed)
 
