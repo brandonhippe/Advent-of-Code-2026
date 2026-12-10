@@ -37,8 +37,8 @@ def part1(data: list[str]) -> Any:
     max_x: int = 0
     max_y: int = 0
     for y, line in enumerate(data):
-        for x, l in enumerate(line):
-            if l == "#":
+        for x, c in enumerate(line):
+            if c == "#":
                 points.add((x, y))
                 max_x = max(x, max_x)
                 max_y = max(y, max_y)
@@ -78,7 +78,7 @@ def part2(data: list[str]) -> Any:
     """
 
     points: set[tuple[int, int]] = {
-        (x, y) for y, line in enumerate(data) for x, l in enumerate(line) if l == "#"
+        (x, y) for y, line in enumerate(data) for x, c in enumerate(line) if c == "#"
     }
 
     squares: set[tuple[tuple[int, int], ...]] = set()
@@ -107,10 +107,19 @@ def part2(data: list[str]) -> Any:
 
 
 def main(
-    input_path: Path | str | None=None, verbose: bool=False
+    input_path: Path | str | None = None, verbose: bool = False
 ) -> tuple[tuple[Any, float], ...]:
-    year, day = re.findall(r'\d+', str(__file__))[-2:]
-    input_path = input_path or (sys.argv[1] if len(sys.argv) > 1 else None) or Path(Path(__file__).parents[2], "Inputs", os.environ["AOC_COOKIE"], f"{year}_{day}.txt")
+    year, day = re.findall(r"\d+", str(__file__))[-2:]
+    input_path = (
+        input_path
+        or (sys.argv[1] if len(sys.argv) > 1 else None)
+        or Path(
+            Path(__file__).parents[2],
+            "Inputs",
+            os.environ["AOC_COOKIE"],
+            f"{year}_{day}.txt",
+        )
+    )
     input_path = Path(input_path)
     assert input_path.exists(), "No input file!"
 

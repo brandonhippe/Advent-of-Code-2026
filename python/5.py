@@ -24,8 +24,8 @@ def push_button(value: str, button: str) -> str:
     elif button[0] == "/":
         value = str(int(value) // int(button[1:]))
     elif "->" in button:
-        l, r = button.split("->")
-        value = value.replace(l, r)
+        left, right = button.split("->")
+        value = value.replace(left, right)
     else:
         value += button
 
