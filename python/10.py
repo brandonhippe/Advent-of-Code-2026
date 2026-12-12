@@ -3,82 +3,122 @@ import os
 import re
 import sys
 from collections import defaultdict, deque
-from functools import reduce
+from functools import cache, reduce
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 sys.path.append(str(Path(__file__).parents[2]))
 from Modules.timer import Timer
 
 
-def parse_area(lines: list[str]) -> tuple[
-    set[tuple[int, int]],
-    set[tuple[int, int]],
-    set[tuple[int, int]],
+def parse_area(
+    lines: list[str], pos_to_integer: Callable[tuple[int, int], int]
+) -> tuple[
+    set[int],
+    set[int],
+    set[int],
 ]:
-    robots: set[tuple[int, int]] = set()
-    shelters: set[tuple[int, int]] = set()
-    blocked: set[tuple[int, int]] = set()
+    robots: set[int] = set()
+    shelters: set[int] = set()
+    blocked: set[int] = set()
 
     for y, line in enumerate(lines):
         for x, c in enumerate(line):
             if c == "@":
-                robots.add((x, y))
+                robots.add(pos_to_integer((x, y)))
             elif c == "S":
-                shelters.add((x, y))
+                shelters.add(pos_to_integer((x, y)))
             elif c == "#":
-                blocked.add((x, y))
+                blocked.add(pos_to_integer((x, y)))
 
     return robots, shelters, blocked
 
 
+@cache
+def orthogonal_neighbors(pos: int, row_width: int) -> tuple[int, int, int, int]:
+    x_pos = pos % row_width
+
+    return (
+        pos + row_width,  # Down
+        pos - 1 if x_pos > 0 else pos,  # Left
+        pos + 1 if x_pos < row_width - 1 else pos,  # Right
+        pos - row_width if pos >= row_width else pos,  # Up
+    )
+
+
+def precalc_region_heuristics(
+    region: set[int], shelter: int, row_width: int
+) -> dict[int, int]:
+    region_heuristics: dict[int, int] = {}
+    open_list = deque([(0, shelter)])
+
+    while open_list:
+        steps, pos = open_list.popleft()
+        if pos in region_heuristics:
+            continue
+        region_heuristics[pos] = steps
+
+        for npos in orthogonal_neighbors(pos, row_width):
+            if npos not in region_heuristics and npos in region:
+                open_list.append((steps + 1, npos))
+
+    return region_heuristics
+
+
 def find_path(
-    region: set[tuple[int, int]],
-    robots: tuple[tuple[int, int]],
-    shelters: list[tuple[int, int]],
+    region: set[int],
+    robots: tuple[int],
+    shelters: list[int],
+    row_width: int,
 ) -> int:
-    def manhat_dist(pos_a: tuple[int, ...], pos_b: tuple[int, ...]) -> int:
-        return sum(abs(a - b) for a, b in zip(pos_a, pos_b, strict=True))
-
-    def heuristic(positions: tuple[tuple[int, int]]) -> int:
-        return max(
-            manhat_dist(robot, shelter) for robot, shelter in zip(positions, shelters)
+    moves = {
+        pos: tuple(
+            npos if npos in region else pos
+            for npos in orthogonal_neighbors(pos, row_width)
         )
+        for pos in region
+    }
 
-    closed_dict: dict[tuple[tuple[int, int], ...], int | float] = defaultdict(
-        lambda: float("inf")
+    heuristics: dict[int, int] = reduce(
+        lambda a, b: {**a, **b},
+        map(
+            lambda shelter: precalc_region_heuristics(region, shelter, row_width),
+            shelters,
+        ),
+        {},
     )
-    open_dict: dict[tuple[tuple[int, int], ...], int | float] = defaultdict(
-        lambda: float("inf")
-    )
+
+    def heuristic(positions: tuple[int, ...]) -> int:
+        result = 0
+        for pos in positions:
+            if (distance := heuristics[pos]) > result:
+                result = distance
+
+        return result
+
+    best_g = {robots: 0}
     open_list = [(heuristic(robots), 0, robots)]
 
+    shelter_set = set(shelters)
     while open_list:
         f, steps, robot_positions = heapq.heappop(open_list)
 
-        if all(robot in shelters for robot in robot_positions):
-            return steps
-        if closed_dict[robot_positions] <= f:
+        if steps != best_g[robot_positions]:
             continue
 
-        if robot_positions in open_dict:
-            del open_dict[robot_positions]
-        closed_dict[robot_positions] = f
+        if all(robot in shelter_set for robot in robot_positions):
+            return steps
 
-        for offset in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-            new_positions = tuple(
-                (
-                    npos
-                    if (npos := tuple(p + o for p, o in zip(pos, offset))) in region
-                    else pos
-                )
-                for pos in robot_positions
-            )
-            nf = steps + 1 + heuristic(new_positions)
+        for direction in range(4):
+            new_positions = tuple(moves[pos][direction] for pos in robot_positions)
+            new_steps = steps + 1
 
-            if closed_dict[new_positions] > nf and open_dict[new_positions] > nf:
-                heapq.heappush(open_list, (nf, steps + 1, new_positions))
-                open_dict[new_positions] = nf
+            if new_steps >= best_g.get(new_positions, float("inf")):
+                continue
+            best_g[new_positions] = new_steps
+
+            nf = new_steps + heuristic(new_positions)
+            heapq.heappush(open_list, (nf, new_steps, new_positions))
 
     raise ValueError("No path between robots and shelters")
 
@@ -114,36 +154,6 @@ def part1(data: list[str]) -> Any:
     ])
     48384
     """
-    # def find_path(
-    #     region: set[tuple[int, int]], robot: tuple[int, int], shelter: tuple[int, int]
-    # ) -> int:
-    #     def manhat_dist(pos_a: tuple[int, ...], pos_b: tuple[int, ...]) -> int:
-    #         return sum(abs(a - b) for a, b in zip(pos_a, pos_b, strict=True))
-
-    #     visited: dict[tuple[int, int], int | float] = defaultdict(lambda: float("inf"))
-    #     open_list = [(manhat_dist(robot, shelter), 0, robot)]
-
-    #     while open_list:
-    #         h, steps, pos = heapq.heappop(open_list)
-
-    #         if pos == shelter:
-    #             return steps
-    #         if visited[pos] <= h:
-    #             continue
-
-    #         visited[pos] = h
-
-    #         for offset in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-    #             npos = tuple(p + o for p, o in zip(pos, offset))
-    #             if npos not in region:
-    #                 continue
-
-    #             nh = steps + 1 + manhat_dist(npos, shelter)
-    #             if visited[npos] > nh:
-    #                 heapq.heappush(open_list, (nh, steps + 1, npos))
-
-    #     raise ValueError(f"No path between {robot} and {shelter}")
-
     area_lines = []
     instruction_product = 1
     for line in data + [""]:
@@ -151,8 +161,11 @@ def part1(data: list[str]) -> Any:
             area_lines.append(line)
             continue
 
-        robots, shelters, blocked = parse_area(area_lines)
-        regions: list[set[tuple[int, int]]] = []
+        row_width = len(area_lines[0])
+        pos_to_integer = lambda pos: pos[0] + pos[1] * row_width
+
+        robots, shelters, blocked = parse_area(area_lines, pos_to_integer)
+        regions: list[set[int]] = []
 
         for robot in robots:
             assert not any(
@@ -160,24 +173,24 @@ def part1(data: list[str]) -> Any:
             ), f"Robot at f{robot} already in another region!"
 
             regions.append(set())
-            open_list = deque([robot])
+            open_list = deque([(0, robot)])
 
             while open_list:
-                pos = open_list.popleft()
+                steps, pos = open_list.popleft()
                 if pos in regions[-1]:
                     continue
 
                 regions[-1].add(pos)
-                for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-                    npos = (pos[0] + dx, pos[1] + dy)
+                for npos in orthogonal_neighbors(pos, row_width):
                     if npos not in blocked and npos not in regions[-1]:
-                        open_list.append(npos)
+                        open_list.append((steps + 1, npos))
 
         instruction_product *= sum(
             find_path(
                 region,
                 tuple(filter(lambda p: p in region, robots)),
                 list(filter(lambda p: p in region, shelters)),
+                row_width,
             )
             for region in regions
         )
@@ -217,58 +230,6 @@ def part2(data: list[str]) -> Any:
     ])
     11424
     """
-    # def find_path(
-    #     robots: tuple[tuple[int, int]],
-    #     shelters: list[tuple[int, int]],
-    #     blocked: set[tuple[int, int]],
-    # ) -> int:
-    #     def manhat_dist(pos_a: tuple[int, ...], pos_b: tuple[int, ...]) -> int:
-    #         return sum(abs(a - b) for a, b in zip(pos_a, pos_b, strict=True))
-
-    #     def heuristic(positions: tuple[tuple[int, int]]) -> int:
-    #         return max(
-    #             manhat_dist(robot, shelter)
-    #             for robot, shelter in zip(positions, shelters)
-    #         )
-
-    #     closed_dict: dict[tuple[tuple[int, int], ...], int | float] = defaultdict(
-    #         lambda: float("inf")
-    #     )
-    #     open_dict: dict[tuple[tuple[int, int], ...], int | float] = defaultdict(
-    #         lambda: float("inf")
-    #     )
-    #     open_list = [(heuristic(robots), 0, robots)]
-
-    #     while open_list:
-    #         f, steps, robot_positions = heapq.heappop(open_list)
-
-    #         if all(robot in shelters for robot in robot_positions):
-    #             return steps
-    #         if closed_dict[robot_positions] <= f:
-    #             continue
-
-    #         if robot_positions in open_dict:
-    #             del open_dict[robot_positions]
-    #         closed_dict[robot_positions] = f
-
-    #         for offset in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-    #             new_positions = tuple(
-    #                 (
-    #                     npos
-    #                     if (npos := tuple(p + o for p, o in zip(pos, offset)))
-    #                     not in blocked
-    #                     else pos
-    #                 )
-    #                 for pos in robot_positions
-    #             )
-    #             nf = steps + 1 + heuristic(new_positions)
-
-    #             if closed_dict[new_positions] > nf and open_dict[new_positions] > nf:
-    #                 heapq.heappush(open_list, (nf, steps + 1, new_positions))
-    #                 open_dict[new_positions] = nf
-
-    #     raise ValueError("No path between robots and shelters")
-
     area_lines = []
     instruction_product = 1
     for line in data + [""]:
@@ -276,8 +237,11 @@ def part2(data: list[str]) -> Any:
             area_lines.append(line)
             continue
 
-        robots, shelters, blocked = parse_area(area_lines)
-        regions: list[set[tuple[int, int]]] = []
+        row_width = len(area_lines[0])
+        pos_to_integer = lambda pos: pos[0] + pos[1] * row_width
+
+        robots, shelters, blocked = parse_area(area_lines, pos_to_integer)
+        regions: list[set[int]] = []
 
         for robot in robots:
             assert not any(
@@ -293,36 +257,19 @@ def part2(data: list[str]) -> Any:
                     continue
 
                 regions[-1].add(pos)
-                for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-                    npos = (pos[0] + dx, pos[1] + dy)
+                for npos in orthogonal_neighbors(pos, row_width):
                     if npos not in blocked and npos not in regions[-1]:
                         open_list.append(npos)
 
-        # instruction_product *= find_path(
-        #     tuple(robots),
-        #     sorted(
-        #         shelters,
-        #         key=lambda shelter: next(
-        #             map(
-        #                 lambda it: it[0],
-        #                 filter(lambda it: shelter in it[1], enumerate(regions)),
-        #             )
-        #         ),
-        #     ),
-        #     blocked,
-        # )
+        region_map = {pos: ix for ix, region in enumerate(regions) for pos in region}
+
+        ordered_shelters = sorted(shelters, key=region_map.__getitem__)
+
         instruction_product *= find_path(
             reduce(lambda a, b: a | b, regions, set()),
             tuple(robots),
-            sorted(
-                shelters,
-                key=lambda shelter: next(
-                    map(
-                        lambda it: it[0],
-                        filter(lambda it: shelter in it[1], enumerate(regions)),
-                    )
-                ),
-            ),
+            ordered_shelters,
+            row_width,
         )
         area_lines = []
 

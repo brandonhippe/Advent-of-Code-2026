@@ -2,7 +2,6 @@ import os
 import re
 import sys
 from collections import defaultdict, deque
-from functools import reduce
 from pathlib import Path
 from typing import Any
 
@@ -61,32 +60,62 @@ def connect_required(
     dict[tuple[int, int], set[tuple[int, int]]],
     set[tuple[int, int]],
 ]:
-    finished = False
-    while not finished:
-        new_damaged = set()
-        for pos in damaged:
-            x, y = pos
-            existing = connections[pos]
-            if len(existing) == 2:
-                continue
+    directions = (
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+    )
 
-            available = {
-                (x + xo, y + yo)
-                for xo, yo in [(-1, 0), (1, 0), (0, -1), (0, 1)]
-                if (x + xo, y + yo) not in blocked
-                and len(connections[(x + xo, y + yo)]) < 2
-            } | existing
+    def enqueue(pos: tuple[int, int]):
+        if pos in damaged and pos not in queued:
+            queue.append(pos)
+            queued.add(pos)
 
-            if len(available) == 2:
-                for npos in available:
-                    connections[pos].add(npos)
-                    connections[npos].add(pos)
-                continue
+    def enqueue_neighbors(pos: tuple[int, int]):
+        x, y = pos
+        for xo, yo in directions:
+            enqueue((x + xo, y + yo))
 
-            new_damaged.add(pos)
+    queue = deque(damaged)
+    queued = set(damaged)
 
-        finished = len(new_damaged.symmetric_difference(damaged)) == 0
-        damaged = new_damaged
+    while queue:
+        pos = queue.popleft()
+        queued.discard(pos)
+
+        if pos not in damaged:
+            continue
+
+        x, y = pos
+        available = list(connections[pos])
+
+        if len(available) == 2:
+            damaged.discard(pos)
+            continue
+
+        for xo, yo in directions:
+            npos = (x + xo, y + yo)
+            if (
+                npos not in blocked
+                and len(connections[npos]) < 2
+                and npos not in available
+            ):
+                available.append(npos)
+                if len(available) > 2:
+                    break
+
+        if len(available) == 2:
+            damaged.discard(pos)
+
+            for npos in available:
+                if npos in connections[pos]:
+                    continue
+
+                connections[pos].add(npos)
+                connections[npos].add(pos)
+
+                enqueue_neighbors(npos)
 
     return damaged, connections, blocked
 
@@ -95,61 +124,82 @@ def extend_segments(
     damaged: set[tuple[int, int]],
     connections: dict[tuple[int, int], set[tuple[int, int]]],
     blocked: set[tuple[int, int]],
-    segments: list[set[tuple[int, int]]],
+    segments: dict[int, set[tuple[int, int]]],
 ) -> tuple[
     set[tuple[int, int]],
     dict[tuple[int, int], set[tuple[int, int]]],
     set[tuple[int, int]],
-    list[set[tuple[int, int]]],
+    dict[int, set[tuple[int, int]]],
 ]:
     def get_segment(pos: tuple[int, int]) -> int | None:
-        return next(
-            map(
-                lambda it: it[0],
-                filter(lambda it: pos in it[1], enumerate(segments or [])),
-            ),
-            None,
-        )
+        return segment_map.get(pos, None)
 
-    while len(damaged) > 2:
-        p_damaged = damaged.copy()
+    def enqueue(pos: tuple[int, int]):
+        if pos in damaged and pos not in queued:
+            queue.append(pos)
+            queued.add(pos)
 
-        reduced_segments = False
-        for segment in segments:
-            open_list = deque(filter(lambda p: p in damaged, segment))
-            while open_list:
-                pos = open_list.popleft()
-                x, y = pos
+    segment_map: dict[tuple[int, int], int] = {
+        pos: i for i, segment in segments.items() for pos in segment
+    }
+    segment_damaged: dict[int, set[tuple[int, int]]] = {
+        seg_id: segment & damaged for seg_id, segment in segments.items()
+    }
 
-                available = {
-                    (x + xo, y + yo)
-                    for xo, yo in [(-1, 0), (1, 0), (0, -1), (0, 1)]
-                    if (x + xo, y + yo) not in blocked
-                    and len(connections[(x + xo, y + yo)]) < 2
-                    and get_segment((x + xo, y + yo)) != get_segment(pos)
-                } | connections[pos]
+    queue = deque(damaged)
+    queued = set(damaged)
 
-                if len(available) == 2:
-                    damaged.remove(pos)
+    while queue and len(damaged) > 2:
+        pos = queue.popleft()
+        queued.discard(pos)
 
-                    for npos in available:
-                        connections[pos].add(npos)
-                        connections[npos].add(pos)
+        if pos not in damaged:
+            continue
 
-                        if (n_seg_ix := get_segment(npos)) is None:
-                            open_list.append(npos)
-                            segments[get_segment(pos)].add(npos)
-                        elif n_seg_ix != get_segment(pos):
-                            segments[get_segment(pos)] |= segments[n_seg_ix]
-                            open_list.extend(
-                                filter(lambda p: p in damaged, segments.pop(n_seg_ix))
-                            )
-                            reduced_segments = True
+        x, y = pos
+        seg_id = segment_map[pos]
 
-            if reduced_segments:
-                break
+        available = list(connections[pos])
+        for npos in (
+            (x - 1, y),
+            (x + 1, y),
+            (x, y - 1),
+            (x, y + 1),
+        ):
+            if (
+                npos not in blocked
+                and len(connections[npos]) < 2
+                and get_segment(npos) != seg_id
+                and npos not in available
+            ):
+                available.append(npos)
+                if len(available) > 2:
+                    break
 
-        assert p_damaged != damaged, "Did not find any reductions, must implement fix!"
+        if len(available) == 2:
+            damaged.remove(pos)
+            segment_damaged[seg_id].remove(pos)
+
+            for npos in available:
+                connections[pos].add(npos)
+                connections[npos].add(pos)
+
+                if (n_seg_ix := get_segment(npos)) is None:
+                    enqueue(npos)
+                    segments[seg_id].add(npos)
+                    if npos in damaged:
+                        segment_damaged[seg_id].add(npos)
+                elif n_seg_ix != seg_id:
+                    for n_seg_pos in segments.pop(n_seg_ix):
+                        segment_map[n_seg_pos] = seg_id
+                        segments[seg_id].add(n_seg_pos)
+                        if n_seg_pos in segment_damaged[n_seg_ix]:
+                            enqueue(n_seg_pos)
+                            segment_damaged[seg_id].add(n_seg_pos)
+
+                    del segment_damaged[n_seg_ix]
+        else:
+            enqueue(pos)
 
     return damaged, connections, blocked, segments
 
@@ -199,22 +249,26 @@ def part2(data: list[str]) -> Any:
     damaged, connections, blocked = parse_board(data)
 
     # Find the segments that are connected
-    segments: list[set[tuple[int, int]]] = []
+    segments: dict[int, set[tuple[int, int]]] = {}
+    visited: set[tuple[int, int]] = set()
+
     for pos in connections:
-        if pos in reduce(lambda a, b: a | b, segments, set()):
+        if pos in visited:
             continue
 
         segment = {pos}
         open_list = deque(connections[pos])
+
         while open_list:
             npos = open_list.popleft()
-            if npos in segment:
+            if npos in visited:
                 continue
 
+            visited.add(npos)
             segment.add(npos)
             open_list.extend(connections[npos])
 
-        segments.append(segment)
+        segments[len(segments)] = segment
 
     damaged, connections, blocked, segments = extend_segments(
         damaged, connections, blocked, segments
